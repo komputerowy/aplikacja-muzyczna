@@ -7,9 +7,9 @@
    a własne pliki MP3 grają w całości z biblioteki użytkownika.
    Biblioteka użytkownika zapisuje się lokalnie na urządzeniu (localStorage). */
 
-const APP_VERSION = "1.8.1";
+const APP_VERSION = "2.0.0";
 const STORE_KEY = "aplikacja-muzyczna-v1";
-const POPULAR_ARTISTS = ["sanah", "Dawid Podsiadło", "Taco Hemingway", "Juice WRLD", "Billie Eilish", "The Weeknd", "Mata", "Daria Zawiałow"];
+const POPULAR_ARTISTS = ["Oki", "Sobel", "Mata", "Young Multi", "Taco Hemingway", "Żabson", "White 2115", "Bedoes", "Quebonafide", "Paluch", "PRO8L3M", "Guzior", "Szpaku", "Kukon", "Kabe", "Kinny Zimmer", "Fukaj", "Chivas", "Young Leosia", "bambi", "sanah", "Dawid Podsiadło", "Daria Zawiałow", "Juice WRLD"];
 
 const appEl = document.getElementById("app");
 const audio = document.getElementById("audio");
@@ -605,25 +605,15 @@ async function viewHome() {
   const greeting = hour < 12 ? "Dzień dobry" : hour < 18 ? "Cześć" : "Dobry wieczór";
   appEl.innerHTML = `
     <h1>${greeting}</h1>
-    <p class="greeting">Artyści, wyszukiwarka i Twoja własna biblioteka.</p>
+    <p class="greeting">Polscy artyści i pełne utwory w jednym miejscu. Kliknij artystę albo utwór.</p>
+    <h2>Polscy artyści</h2>
     <div class="chips">${POPULAR_ARTISTS.map((a) => `<button class="chip" data-artist-name="${esc(a)}">${esc(a)}</button>`).join("")}</div>
-    <h2>Radio na żywo — pełne piosenki</h2>
-    <div class="chips">${RADIO_STATIONS.map((r, i) => `<button class="chip" data-radio="${i}">📻 ${esc(r.name)}</button>`).join("")}</div>
-    <h2>Polscy artyści — pełne utwory</h2>
-    <p class="greeting">Niezależni polscy artyści z publicznego źródła (Openverse, licencje Creative Commons). Grają w aplikacji od początku do końca, jeden po drugim.</p>
-    <div class="chips">${PUBLIC_GENRES.map((g, i) => `<button class="chip" data-genre="${i}">${esc(g.label)}</button>`).join("")}</div>
-    <div id="public-tracks"><p class="empty">Ładowanie pełnych utworów…</p></div>
-    <h2>Popularne utwory</h2>
+    <h2>Popularne teraz</h2>
     <div id="home-tracks"><p class="empty">Ładowanie…</p></div>`;
   appEl.querySelectorAll("[data-artist-name]").forEach((el) =>
     el.addEventListener("click", () => openArtistByName(el.dataset.artistName)));
-  appEl.querySelectorAll("[data-radio]").forEach((el) =>
-    el.addEventListener("click", () => playRadio(RADIO_STATIONS[Number(el.dataset.radio)])));
-  appEl.querySelectorAll("[data-genre]").forEach((el) =>
-    el.addEventListener("click", () => loadPublicTracks(PUBLIC_GENRES[Number(el.dataset.genre)].queries)));
-  loadPublicTracks(PUBLIC_GENRES[0].queries);
   try {
-    const results = await searchTracks("sanah Dawid Podsiadło Taco Hemingway", 25);
+    const results = await searchTracks("Oki Sobel Mata Young Multi", 25);
     const tracks = results.map(normalizeTrack).filter((t) => t.preview);
     const box = document.getElementById("home-tracks");
     if (!box) return;
