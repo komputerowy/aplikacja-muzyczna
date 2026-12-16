@@ -1,6 +1,6 @@
 # Aplikacja muzyczna
 
-Aplikacja muzyczna w stylu Spotify. Dostępna jako **APK na Androida** (do pobrania z Releases) oraz wersja webowa/PWA na iOS i Androidzie. Aktualna wersja: **1.8.0**.
+Aplikacja muzyczna w stylu Spotify. Dostępna jako **APK na Androida** (do pobrania z Releases) oraz wersja webowa/PWA na iOS i Androidzie. Aktualna wersja: **1.8.1**.
 
 ## Pobierz APK na Androida
 
@@ -27,7 +27,7 @@ Lokalnie wystarczy dowolny serwer statyczny, np. `python3 -m http.server` w kata
 - Strony artystów z pełną dyskografią (do 200 utworów i 200 wydań) oraz otwieranie albumów z listą utworów
 - Własna biblioteka: polubione utwory, obserwowani artyści, playlisty, ostatnio odtwarzane — zapisywana lokalnie na urządzeniu użytkownika
 - Odtwarzacz z kolejką, losowaniem i powtarzaniem
-- **Radio na żywo** (RMF FM, Radio ZET, ESKA, Radio Plus) i **publiczne pełne utwory** z Openverse (licencje Creative Commons) — grają w aplikacji od początku do końca, z kolejką
+- **Radio na żywo** (RMF FM, Radio ZET, ESKA, Radio Plus) i **publiczne pełne utwory polskich artystów** z Openverse (licencje Creative Commons: polska muzyka, polski hip-hop, pop i rock) — grają w aplikacji od początku do końca, z kolejką
 - **Pełne wersje utworów w aplikacji**: kliknięcie utworu gra jego oficjalną pełną wersję bezpośrednio w aplikacji (osadzony odtwarzacz), a kolejne utwory z listy włączają się same. Przycisk „30 s” gra podgląd z katalogu, a własne pliki MP3 dodane w Bibliotece grają w całości z urządzenia
 - Układ dopasowany do iPhone'a oraz Androida
 
