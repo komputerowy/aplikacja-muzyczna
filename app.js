@@ -7,7 +7,7 @@
    a własne pliki MP3 grają w całości z biblioteki użytkownika.
    Biblioteka użytkownika zapisuje się lokalnie na urządzeniu (localStorage). */
 
-const APP_VERSION = "2.0.0";
+const APP_VERSION = "2.0.1";
 const STORE_KEY = "aplikacja-muzyczna-v1";
 const POPULAR_ARTISTS = ["Oki", "Sobel", "Mata", "Young Multi", "Taco Hemingway", "Żabson", "White 2115", "Bedoes", "Quebonafide", "Paluch", "PRO8L3M", "Guzior", "Szpaku", "Kukon", "Kabe", "Kinny Zimmer", "Fukaj", "Chivas", "Young Leosia", "bambi", "sanah", "Dawid Podsiadło", "Daria Zawiałow", "Juice WRLD"];
 
@@ -94,7 +94,6 @@ function trackRow(track, index) {
       <div class="title">${esc(track.title)}</div>
       <div class="artist">${esc(track.artist)}${track.album ? " · " + esc(track.album) : ""}</div>
     </div>
-    <button class="full-btn" data-full="${track.id}" title="Podgląd 30 sekund">30 s</button>
     <button class="icon-btn ${isLiked(track.id) ? "liked" : ""}" data-like="${track.id}" title="Polub" aria-label="Polub">♥</button>
     <button class="icon-btn" data-add="${track.id}" title="Dodaj do playlisty" aria-label="Dodaj do playlisty">＋</button>
   </div>`;
@@ -748,7 +747,7 @@ async function openAlbum(collectionId, collectionName, artistId, artistName) {
       <div>${tracks.map(trackRow).join("") || `<p class="empty">Brak utworów w tym wydaniu.</p>`}</div>`;
     document.getElementById("back").addEventListener("click", () => openArtist(artistId, artistName));
     const playBtn = document.getElementById("play-album");
-    if (playBtn) playBtn.addEventListener("click", () => playQueue(tracks, 0));
+    if (playBtn) playBtn.addEventListener("click", () => playFullQueue(tracks, 0));
     bindTrackRows(tracks);
   } catch {
     appEl.innerHTML = `<button class="back-btn" id="back">← Wróć do artysty</button><p class="empty">Nie udało się wczytać albumu.</p>`;
@@ -820,7 +819,7 @@ function openPlaylist(id) {
     <div>${playlist.tracks.map(trackRow).join("") || `<p class="empty">Playlista jest pusta. Dodaj utwory przyciskiem ＋.</p>`}</div>`;
   document.getElementById("back").addEventListener("click", () => render("library"));
   const playAll = document.getElementById("play-all");
-  if (playAll) playAll.addEventListener("click", () => playQueue(playlist.tracks, 0));
+  if (playAll) playAll.addEventListener("click", () => playFullQueue(playlist.tracks, 0));
   bindTrackRows(playlist.tracks);
 }
 
