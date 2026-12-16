@@ -7,7 +7,7 @@
    a własne pliki MP3 grają w całości z biblioteki użytkownika.
    Biblioteka użytkownika zapisuje się lokalnie na urządzeniu (localStorage). */
 
-const APP_VERSION = "2.0.1";
+const APP_VERSION = "2.0.2";
 const STORE_KEY = "aplikacja-muzyczna-v1";
 const POPULAR_ARTISTS = ["Oki", "Sobel", "Mata", "Young Multi", "Taco Hemingway", "Żabson", "White 2115", "Bedoes", "Quebonafide", "Paluch", "PRO8L3M", "Guzior", "Szpaku", "Kukon", "Kabe", "Kinny Zimmer", "Fukaj", "Chivas", "Young Leosia", "bambi", "sanah", "Dawid Podsiadło", "Daria Zawiałow", "Juice WRLD"];
 
@@ -374,7 +374,6 @@ async function playFullCurrent() {
   if (!videoId) {
     frame.innerHTML = `<div style="text-align:center">
       <p class="empty">Nie udało się znaleźć pełnej wersji do odtworzenia w aplikacji.</p>
-      <button class="btn" id="full-fallback-yt">Otwórz na YouTube</button>
       <button class="btn secondary" id="full-fallback-preview">Zagraj podgląd 30 s</button>
     </div>`;
     document.getElementById("full-fallback-yt").addEventListener("click", () => openFullVersion(track));
@@ -391,7 +390,6 @@ async function playFullCurrent() {
       frame.innerHTML = `<div style="text-align:center">
         <p class="empty">Odtwarzacz nie wystartował. Spróbuj ponownie albo otwórz pełną wersję na YouTube.</p>
         <button class="btn" id="full-retry">Spróbuj ponownie</button>
-        <button class="btn secondary" id="full-fallback-yt">Otwórz na YouTube</button>
         <button class="btn secondary" id="full-fallback-preview">Zagraj podgląd 30 s</button>
       </div>`;
       document.getElementById("full-retry").addEventListener("click", () => playFullCurrent());
@@ -415,7 +413,6 @@ async function playFullCurrent() {
       onError: () => {
         frame.innerHTML = `<div style="text-align:center">
           <p class="empty">To nagranie nie pozwala na odtwarzanie w aplikacji.</p>
-          <button class="btn" id="full-fallback-yt">Otwórz na YouTube</button>
         </div>`;
         document.getElementById("full-fallback-yt").addEventListener("click", () => openFullVersion(track));
       },
