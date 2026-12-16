@@ -1,4 +1,4 @@
-const CACHE = "aplikacja-muzyczna-1.4.0";
+const CACHE = "aplikacja-muzyczna-1.5.0";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "manifest.webmanifest", "icon.svg"];
 
 self.addEventListener("install", (event) => {

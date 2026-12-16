@@ -4,7 +4,7 @@
    Katalog: publiczne iTunes Search API (oficjalne wydania, 30-sekundowe podglądy).
    Biblioteka użytkownika zapisuje się lokalnie na urządzeniu (localStorage). */
 
-const APP_VERSION = "1.4.0";
+const APP_VERSION = "1.5.0";
 const STORE_KEY = "aplikacja-muzyczna-v1";
 const POPULAR_ARTISTS = ["sanah", "Dawid Podsiadło", "Taco Hemingway", "Juice WRLD", "Billie Eilish", "The Weeknd", "Mata", "Daria Zawiałow"];
 
@@ -60,11 +60,11 @@ function itunes(path, params) {
     document.head.appendChild(script);
   });
 }
-const searchTracks = (term, limit = 25) =>
+const searchTracks = (term, limit = 50) =>
   itunes("search", { term, entity: "song", media: "music", country: "PL", limit });
 const searchArtists = (term, limit = 12) =>
   itunes("search", { term, entity: "musicArtist", media: "music", country: "PL", limit });
-const lookupArtist = (id, entity, limit = 100) =>
+const lookupArtist = (id, entity, limit = 200) =>
   itunes("lookup", { id, entity, country: "PL", limit });
 
 function normalizeTrack(t) {
@@ -278,8 +278,8 @@ async function openArtist(artistId, artistName) {
   document.getElementById("back").addEventListener("click", () => render("search"));
   try {
     const [songs, albums] = await Promise.all([
-      lookupArtist(artistId, "song", 100),
-      lookupArtist(artistId, "album", 50),
+      lookupArtist(artistId, "song", 200),
+      lookupArtist(artistId, "album", 200),
     ]);
     const tracks = songs.filter((r) => r.wrapperType === "track").map(normalizeTrack).filter((t) => t.preview);
     const releases = albums.filter((r) => r.wrapperType === "collection");
@@ -301,11 +301,11 @@ async function openArtist(artistId, artistName) {
       ${tracks.length > 40 ? `<button class="btn secondary" id="more">Pokaż więcej utworów (${tracks.length - 40})</button>` : ""}
       <h2>Dyskografia</h2>
       <div class="grid">${releases.map((r) => `
-        <div class="card">
+        <button class="card" data-album-id="${r.collectionId}" data-album-name="${esc(r.collectionName)}" data-artist-id="${artistId}" data-artist-name="${esc(artistName)}">
           <img src="${esc((r.artworkUrl100 || "").replace("100x100", "300x300"))}" alt="" loading="lazy">
           <div class="name">${esc(r.collectionName)}</div>
           <div class="sub">${esc((r.releaseDate || "").slice(0, 4))} · ${r.trackCount || ""} utworów</div>
-        </div>`).join("")}</div>`;
+        </button>`).join("")}</div>`;
     document.getElementById("back").addEventListener("click", () => render("search"));
     document.getElementById("follow").addEventListener("click", () => {
       if (isFollowed(artistId)) store.followed = store.followed.filter((a) => a.id !== artistId);
@@ -313,6 +313,8 @@ async function openArtist(artistId, artistName) {
       saveStore();
       openArtist(artistId, artistName);
     });
+    appEl.querySelectorAll("[data-album-id]").forEach((el) =>
+      el.addEventListener("click", () => openAlbum(Number(el.dataset.albumId), el.dataset.albumName, Number(el.dataset.artistId), el.dataset.artistName)));
     bindTrackRows(tracks.slice(0, 40));
     const more = document.getElementById("more");
     if (more) more.addEventListener("click", () => {
@@ -323,6 +325,36 @@ async function openArtist(artistId, artistName) {
   } catch {
     appEl.innerHTML = `<button class="back-btn" onclick="location.reload()">← Odśwież</button>
       <p class="empty">Nie udało się wczytać artysty.</p>`;
+  }
+}
+
+async function openAlbum(collectionId, collectionName, artistId, artistName) {
+  currentView = "album";
+  setActiveTab(null);
+  appEl.innerHTML = `<button class="back-btn" id="back">← Wróć do artysty</button><p class="empty">Ładowanie albumu…</p>`;
+  document.getElementById("back").addEventListener("click", () => openArtist(artistId, artistName));
+  try {
+    const results = await lookupArtist(collectionId, "song", 200);
+    const tracks = results.filter((r) => r.wrapperType === "track").map(normalizeTrack).filter((t) => t.preview);
+    const art = tracks[0]?.artwork || "";
+    appEl.innerHTML = `
+      <button class="back-btn" id="back">← Wróć do artysty</button>
+      <div class="artist-head">
+        ${art ? `<img src="${esc(art)}" alt="">` : ""}
+        <div>
+          <h1>${esc(collectionName)}</h1>
+          <p class="muted">${esc(artistName)} · ${tracks.length} utworów</p>
+          ${tracks.length ? `<button class="btn" id="play-album">▶ Odtwórz album</button>` : ""}
+        </div>
+      </div>
+      <div>${tracks.map(trackRow).join("") || `<p class="empty">Brak utworów w tym wydaniu.</p>`}</div>`;
+    document.getElementById("back").addEventListener("click", () => openArtist(artistId, artistName));
+    const playBtn = document.getElementById("play-album");
+    if (playBtn) playBtn.addEventListener("click", () => playQueue(tracks, 0));
+    bindTrackRows(tracks);
+  } catch {
+    appEl.innerHTML = `<button class="back-btn" id="back">← Wróć do artysty</button><p class="empty">Nie udało się wczytać albumu.</p>`;
+    document.getElementById("back").addEventListener("click", () => openArtist(artistId, artistName));
   }
 }
 
@@ -386,10 +418,12 @@ function openPlaylist(id) {
 /* Aktualizacje: porównanie wersji z version.json na serwerze. */
 async function checkForUpdates(manual = false) {
   try {
-    const res = await fetch("version.json?ts=" + Date.now(), { cache: "no-store" });
+    const res = await fetch("https://raw.githubusercontent.com/komputerowy/aplikacja-muzyczna/main/version.json?ts=" + Date.now(), { cache: "no-store" });
     const data = await res.json();
     if (data.version && data.version !== APP_VERSION) {
-      showBanner(`Dostępna jest aktualizacja ${data.version}`, "Odśwież", () => location.reload());
+      const inApp = location.hostname === "appassets.androidplatform.net" || location.protocol === "file:";
+      if (inApp) showBanner(`Dostępna jest aktualizacja ${data.version}`, "Pobierz APK", () => window.open("https://github.com/komputerowy/aplikacja-muzyczna/releases/latest", "_blank"));
+      else showBanner(`Dostępna jest aktualizacja ${data.version}`, "Odśwież", () => location.reload());
     } else if (manual) {
       toast(`Masz najnowszą wersję (${APP_VERSION})`);
     }
@@ -433,7 +467,7 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) checkForUpdates();
 });
 
-if ("serviceWorker" in navigator) {
+if ("serviceWorker" in navigator && location.hostname !== "appassets.androidplatform.net") {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 announceUpdateOnce();

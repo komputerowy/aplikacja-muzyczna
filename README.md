@@ -1,8 +1,16 @@
 # Aplikacja muzyczna
 
-Aplikacja muzyczna w stylu Spotify, działająca jako wersja webowa/PWA na iOS i Androidzie. Aktualna wersja: **1.4.0**.
+Aplikacja muzyczna w stylu Spotify. Dostępna jako **APK na Androida** (do pobrania z Releases) oraz wersja webowa/PWA na iOS i Androidzie. Aktualna wersja: **1.5.0**.
 
-## Jak uruchomić
+## Pobierz APK na Androida
+
+Najnowszy plik APK znajdziesz w zakładce **Releases**:
+
+https://github.com/komputerowy/aplikacja-muzyczna/releases/latest
+
+Pobierz `aplikacja-muzyczna.apk`, otwórz go na telefonie i zezwól na instalowanie aplikacji z tego źródła, jeśli Android o to poprosi. APK buduje się automatycznie w GitHub Actions (`.github/workflows/build-apk.yml`) przy każdej zmianie aplikacji na gałęzi `main` i publikuje w Release oznaczonym numerem wersji z `version.json`. Kod aplikacji Android jest w katalogu `android/`.
+
+## Jak uruchomić wersję webową
 
 Po włączeniu GitHub Pages (Settings → Pages → Source: `main`, folder `/ (root)`) aplikacja działa pod adresem:
 
@@ -16,18 +24,18 @@ Lokalnie wystarczy dowolny serwer statyczny, np. `python3 -m http.server` w kata
 
 - Strona główna z popularnymi artystami i utworami
 - Wyszukiwarka utworów i artystów
-- Strony artystów z dyskografią (utwory i wydania)
+- Strony artystów z pełną dyskografią (do 200 utworów i 200 wydań) oraz otwieranie albumów z listą utworów
 - Własna biblioteka: polubione utwory, obserwowani artyści, playlisty, ostatnio odtwarzane — zapisywana lokalnie na urządzeniu użytkownika
 - Odtwarzacz z kolejką, losowaniem i powtarzaniem (30-sekundowe podglądy utworów)
 - Układ dopasowany do iPhone'a oraz Androida
 
 ## Aktualizacje
 
-Aplikacja sama sprawdza aktualizacje przy wejściu i przy powrocie do niej (porównuje wersję z plikiem `version.json`). Jeśli dostępna jest nowsza wersja, pokazuje baner „Dostępna jest aktualizacja” z przyciskiem „Odśwież” — jedno kliknięcie wczytuje nową wersję bez utraty biblioteki i playlist. Nie trzeba pobierać ani instalować żadnych plików.
+Aplikacja sama sprawdza aktualizacje przy wejściu i przy powrocie do niej (porównuje wersję z plikiem `version.json` w tym repozytorium). W wersji webowej baner „Dostępna jest aktualizacja” ma przycisk „Odśwież”, który wczytuje nową wersję bez utraty biblioteki i playlist. W wersji APK baner prowadzi do pobrania nowego pliku APK z Releases.
 
 Przy wydawaniu nowej wersji podnieś numer wersji w `app.js` (`APP_VERSION`), `version.json` oraz nazwę cache w `sw.js`.
 
 ## Uwagi
 
 - Katalog pochodzi z publicznego iTunes Search API i zawiera wyłącznie oficjalnie wydane utwory; odtwarzane są 30-sekundowe podglądy.
-- To wersja webowa/PWA, a nie plik IPA/APK.
+- Wersja APK jest podpisana kluczem debug, więc Android może pokazać ostrzeżenie przy instalacji spoza Google Play.
