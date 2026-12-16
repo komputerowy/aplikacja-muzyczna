@@ -2,11 +2,12 @@
 
 /* Aplikacja muzyczna — wersja webowa/PWA na iOS i Androida.
    Katalog: publiczne iTunes Search API (oficjalne wydania). W aplikacji grają
-   30-sekundowe podglądy, przycisk „Pełna” otwiera oficjalną pełną wersję
-   na YouTube, a własne pliki MP3 grają w całości z biblioteki użytkownika.
+   Kliknięcie utworu gra pełną wersję bezpośrednio w aplikacji (osadzony
+   oficjalny odtwarzacz), przycisk „30 s” gra podgląd z katalogu,
+   a własne pliki MP3 grają w całości z biblioteki użytkownika.
    Biblioteka użytkownika zapisuje się lokalnie na urządzeniu (localStorage). */
 
-const APP_VERSION = "1.6.0";
+const APP_VERSION = "1.7.0";
 const STORE_KEY = "aplikacja-muzyczna-v1";
 const POPULAR_ARTISTS = ["sanah", "Dawid Podsiadło", "Taco Hemingway", "Juice WRLD", "Billie Eilish", "The Weeknd", "Mata", "Daria Zawiałow"];
 
@@ -93,7 +94,7 @@ function trackRow(track, index) {
       <div class="title">${esc(track.title)}</div>
       <div class="artist">${esc(track.artist)}${track.album ? " · " + esc(track.album) : ""}</div>
     </div>
-    <button class="full-btn" data-full="${track.id}" title="Pełna wersja na YouTube">Pełna</button>
+    <button class="full-btn" data-full="${track.id}" title="Podgląd 30 sekund">30 s</button>
     <button class="icon-btn ${isLiked(track.id) ? "liked" : ""}" data-like="${track.id}" title="Polub" aria-label="Polub">♥</button>
     <button class="icon-btn" data-add="${track.id}" title="Dodaj do playlisty" aria-label="Dodaj do playlisty">＋</button>
   </div>`;
@@ -105,7 +106,7 @@ function bindTrackRows(tracks) {
   appEl.querySelectorAll("[data-play]").forEach((el) => {
     el.addEventListener("click", (e) => {
       if (e.target.closest("[data-like],[data-add],[data-full]")) return;
-      playQueue(tracks, Number(el.dataset.play));
+      playFullQueue(tracks, Number(el.dataset.play));
     });
   });
   appEl.querySelectorAll("[data-like]").forEach((el) => {
@@ -117,7 +118,7 @@ function bindTrackRows(tracks) {
   appEl.querySelectorAll("[data-full]").forEach((el) => {
     el.addEventListener("click", () => {
       const track = tracks.find((t) => String(t.id) === el.dataset.full);
-      if (track) openFullVersion(track);
+      if (track) playQueue(tracks, tracks.indexOf(track));
     });
   });
 }
@@ -258,6 +259,170 @@ function bindLocalRows() {
     });
   });
 }
+
+
+/* Pełny odtwarzacz w aplikacji.
+   Oficjalna pełna wersja utworu gra w osadzonym odtwarzaczu wewnątrz
+   aplikacji (bez przechodzenia do YouTube), a kolejka przechodzi sama
+   do następnych utworów z listy. Identyfikator nagrania wyszukujemy
+   w publicznych instancjach Invidious/Piped i cache'ujemy lokalnie. */
+let fullQueue = [];
+let fullIndex = -1;
+let ytPlayer = null;
+let ytApiPromise = null;
+
+function loadYtApi() {
+  if (window.YT && window.YT.Player) return Promise.resolve();
+  if (ytApiPromise) return ytApiPromise;
+  ytApiPromise = new Promise((resolve) => {
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => { if (prev) prev(); resolve(); };
+    const script = document.createElement("script");
+    script.src = "https://www.youtube.com/iframe_api";
+    document.head.appendChild(script);
+  });
+  return ytApiPromise;
+}
+function normText(t) {
+  return String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+}
+function scoreVideo(video, track) {
+  const title = normText(video.title);
+  const author = normText(video.author);
+  let score = 0;
+  if (title.includes(normText(track.title))) score += 5;
+  if (author.includes(normText(track.artist))) score += 4;
+  if (/vevo|official/.test(author)) score += 2;
+  if (/official audio|official video|official music video/.test(title)) score += 2;
+  if (/live|cover|karaoke|sped up|slowed|remix|instrumental/.test(title)) score -= 3;
+  if (track.durationMs && video.lengthSeconds) {
+    const diff = Math.abs(video.lengthSeconds * 1000 - track.durationMs);
+    if (diff < 8000) score += 3; else if (diff > 60000) score -= 2;
+  }
+  return score;
+}
+async function fetchJsonTimeout(url, ms = 6000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal });
+    if (!res.ok) throw new Error("http " + res.status);
+    return await res.json();
+  } finally { clearTimeout(timer); }
+}
+async function resolveVideoId(track) {
+  const cacheKey = "yt-cache-v1";
+  let cache = {};
+  try { cache = JSON.parse(localStorage.getItem(cacheKey) || "{}"); } catch {}
+  const key = normText(track.artist) + "|" + normText(track.title);
+  if (cache[key]) return cache[key];
+  const query = encodeURIComponent(`${track.artist} ${track.title} official audio`);
+  const candidates = [];
+  // 1) Publiczne instancje Invidious z otwartym API (lista na żywo + znana instancja).
+  let instances = ["https://yt.chocolatemoo53.com"];
+  try {
+    const list = await fetchJsonTimeout("https://api.invidious.io/instances.json?sort_by=health", 5000);
+    for (const [, meta] of list) {
+      if (meta && meta.type === "https" && meta.api && meta.cors && meta.uri) instances.push(meta.uri.replace(/\/$/, ""));
+    }
+  } catch {}
+  for (const base of [...new Set(instances)].slice(0, 6)) {
+    try {
+      const results = await fetchJsonTimeout(`${base}/api/v1/search?q=${query}&type=video`);
+      for (const r of results || []) {
+        if (r.type === "video" && r.videoId) candidates.push({ videoId: r.videoId, title: r.title, author: r.author, lengthSeconds: r.lengthSeconds });
+      }
+      if (candidates.length) break;
+    } catch {}
+  }
+  // 2) Piped jako zapas.
+  if (!candidates.length) {
+    try {
+      const data = await fetchJsonTimeout(`https://pipedapi.kavin.rocks/search?q=${query}&filter=videos`);
+      for (const item of data.items || []) {
+        const m = String(item.url || "").match(/[?&]v=([\w-]{11})/);
+        if (m) candidates.push({ videoId: m[1], title: item.title, author: item.uploaderName, lengthSeconds: item.duration });
+      }
+    } catch {}
+  }
+  if (!candidates.length) return null;
+  candidates.sort((a, b) => scoreVideo(b, track) - scoreVideo(a, track));
+  const best = candidates[0].videoId;
+  cache[key] = best;
+  try { localStorage.setItem(cacheKey, JSON.stringify(cache)); } catch {}
+  return best;
+}
+async function playFullQueue(tracks, index) {
+  fullQueue = tracks;
+  fullIndex = index;
+  await playFullCurrent();
+}
+async function playFullCurrent() {
+  const track = fullQueue[fullIndex];
+  if (!track) return;
+  audio.pause();
+  document.getElementById("btn-play").textContent = "▶";
+  const modal = document.getElementById("full-player");
+  modal.hidden = false;
+  document.getElementById("full-title").textContent = track.title;
+  document.getElementById("full-artist").textContent = track.artist + " · pełna wersja";
+  const frame = document.getElementById("full-frame");
+  frame.innerHTML = `<p class="empty">Ładowanie pełnej wersji…</p>`;
+  store.recent = [track, ...store.recent.filter((t) => t.id !== track.id)].slice(0, 30);
+  saveStore();
+  const videoId = track.local ? null : await resolveVideoId(track).catch(() => null);
+  if (fullQueue[fullIndex] !== track) return; // użytkownik zmienił utwór w międzyczasie
+  if (!videoId) {
+    frame.innerHTML = `<div style="text-align:center">
+      <p class="empty">Nie udało się znaleźć pełnej wersji do odtworzenia w aplikacji.</p>
+      <button class="btn" id="full-fallback-yt">Otwórz na YouTube</button>
+      <button class="btn secondary" id="full-fallback-preview">Zagraj podgląd 30 s</button>
+    </div>`;
+    document.getElementById("full-fallback-yt").addEventListener("click", () => openFullVersion(track));
+    document.getElementById("full-fallback-preview").addEventListener("click", () => {
+      modal.hidden = true;
+      playQueue(fullQueue, fullIndex);
+    });
+    return;
+  }
+  frame.innerHTML = `<div id="yt-player"></div>`;
+  await loadYtApi();
+  if (ytPlayer && ytPlayer.destroy) { try { ytPlayer.destroy(); } catch {} }
+  ytPlayer = new YT.Player("yt-player", {
+    videoId,
+    playerVars: { autoplay: 1, playsinline: 1, rel: 0 },
+    events: {
+      onStateChange: (event) => {
+        if (event.data === YT.PlayerState.ENDED) fullNext(true);
+      },
+      onError: () => {
+        frame.innerHTML = `<div style="text-align:center">
+          <p class="empty">To nagranie nie pozwala na odtwarzanie w aplikacji.</p>
+          <button class="btn" id="full-fallback-yt">Otwórz na YouTube</button>
+        </div>`;
+        document.getElementById("full-fallback-yt").addEventListener("click", () => openFullVersion(track));
+      },
+    },
+  });
+}
+function fullNext(auto = false) {
+  if (!fullQueue.length) return;
+  if (auto && repeat) { playFullCurrent(); return; }
+  fullIndex = shuffle
+    ? Math.floor(Math.random() * fullQueue.length)
+    : (fullIndex + 1) % fullQueue.length;
+  playFullCurrent();
+}
+document.getElementById("full-next").addEventListener("click", () => fullNext());
+document.getElementById("full-prev").addEventListener("click", () => {
+  if (!fullQueue.length) return;
+  fullIndex = (fullIndex - 1 + fullQueue.length) % fullQueue.length;
+  playFullCurrent();
+});
+document.getElementById("full-close").addEventListener("click", () => {
+  if (ytPlayer && ytPlayer.stopVideo) { try { ytPlayer.stopVideo(); } catch {} }
+  document.getElementById("full-player").hidden = true;
+});
 
 /* Odtwarzacz */
 function playQueue(tracks, index) {

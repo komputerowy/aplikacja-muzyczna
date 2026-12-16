@@ -37,6 +37,22 @@
     <button data-view="library" class="tab"><span>▦</span>Biblioteka</button>
   </nav>
 
+  <section id="full-player" class="full-player" hidden>
+    <div class="full-head">
+      <div class="player-meta">
+        <div id="full-title" class="player-title"></div>
+        <div id="full-artist" class="player-artist"></div>
+      </div>
+      <button id="full-close" class="icon-btn" aria-label="Zamknij pełny odtwarzacz">✕</button>
+    </div>
+    <div id="full-frame" class="full-frame"><p class="empty">Ładowanie pełnej wersji…</p></div>
+    <div class="full-controls">
+      <button id="full-prev" class="btn secondary">⏮ Poprzedni</button>
+      <button id="full-next" class="btn secondary">Następny ⏭</button>
+    </div>
+    <p class="muted full-note">Pełna wersja gra bezpośrednio w aplikacji. Kolejne utwory z listy włączą się same.</p>
+  </section>
+
   <div id="toast" class="toast" hidden></div>
   <audio id="audio" preload="none"></audio>
   <script src="app.js"></script>

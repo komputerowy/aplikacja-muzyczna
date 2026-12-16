@@ -1,6 +1,6 @@
 # Aplikacja muzyczna
 
-Aplikacja muzyczna w stylu Spotify. Dostępna jako **APK na Androida** (do pobrania z Releases) oraz wersja webowa/PWA na iOS i Androidzie. Aktualna wersja: **1.6.0**.
+Aplikacja muzyczna w stylu Spotify. Dostępna jako **APK na Androida** (do pobrania z Releases) oraz wersja webowa/PWA na iOS i Androidzie. Aktualna wersja: **1.7.0**.
 
 ## Pobierz APK na Androida
 
@@ -27,7 +27,7 @@ Lokalnie wystarczy dowolny serwer statyczny, np. `python3 -m http.server` w kata
 - Strony artystów z pełną dyskografią (do 200 utworów i 200 wydań) oraz otwieranie albumów z listą utworów
 - Własna biblioteka: polubione utwory, obserwowani artyści, playlisty, ostatnio odtwarzane — zapisywana lokalnie na urządzeniu użytkownika
 - Odtwarzacz z kolejką, losowaniem i powtarzaniem
-- **Pełne wersje utworów**: przycisk „Pełna” przy utworze otwiera oficjalną pełną wersję na YouTube, a własne pliki MP3 dodane w Bibliotece grają w całości bezpośrednio w aplikacji
+- **Pełne wersje utworów w aplikacji**: kliknięcie utworu gra jego oficjalną pełną wersję bezpośrednio w aplikacji (osadzony odtwarzacz), a kolejne utwory z listy włączają się same. Przycisk „30 s” gra podgląd z katalogu, a własne pliki MP3 dodane w Bibliotece grają w całości z urządzenia
 - Układ dopasowany do iPhone'a oraz Androida
 
 ## Aktualizacje
@@ -38,5 +38,5 @@ Przy wydawaniu nowej wersji podnieś numer wersji w `app.js` (`APP_VERSION`), `v
 
 ## Uwagi
 
-- Katalog pochodzi z publicznego iTunes Search API i zawiera wyłącznie oficjalnie wydane utwory. W aplikacji grają 30-sekundowe podglądy z katalogu, pełne wersje otwierają się w oficjalnym źródle na YouTube, a własne pliki MP3 użytkownika grają w całości lokalnie.
+- Katalog pochodzi z publicznego iTunes Search API i zawiera wyłącznie oficjalnie wydane utwory. W aplikacji grają 30-sekundowe podglądy z katalogu, pełne wersje grają w osadzonym oficjalnym odtwarzaczu wewnątrz aplikacji, a własne pliki MP3 użytkownika grają w całości lokalnie.
 - Wersja APK jest podpisana kluczem debug, więc Android może pokazać ostrzeżenie przy instalacji spoza Google Play.
