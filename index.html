@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="description" content="Aplikacja muzyczna w stylu Spotify: artyści, wyszukiwarka i własna biblioteka. Działa na iOS i Androidzie.">
+  <title>Aplikacja muzyczna</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="update-banner" class="update-banner" hidden></div>
+  <main id="app" class="app" aria-live="polite"></main>
+
+  <section id="player" class="player" hidden>
+    <img id="player-art" class="player-art" alt="">
+    <div class="player-meta">
+      <div id="player-title" class="player-title"></div>
+      <div id="player-artist" class="player-artist"></div>
+      <div class="progress"><div id="progress-bar"></div></div>
+    </div>
+    <button id="btn-shuffle" class="icon-btn" title="Losuj" aria-label="Losuj">⇄</button>
+    <button id="btn-prev" class="icon-btn" title="Poprzedni" aria-label="Poprzedni">⏮</button>
+    <button id="btn-play" class="play-btn" title="Odtwórz / pauza" aria-label="Odtwórz / pauza">▶</button>
+    <button id="btn-next" class="icon-btn" title="Następny" aria-label="Następny">⏭</button>
+    <button id="btn-repeat" class="icon-btn" title="Powtarzaj" aria-label="Powtarzaj">↻</button>
+  </section>
+
+  <nav class="tabbar">
+    <button data-view="home" class="tab active"><span>⌂</span>Start</button>
+    <button data-view="search" class="tab"><span>⌕</span>Szukaj</button>
+    <button data-view="library" class="tab"><span>▦</span>Biblioteka</button>
+  </nav>
+
+  <div id="toast" class="toast" hidden></div>
+  <audio id="audio" preload="none"></audio>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1 @@
+{"background_color":"#000000","description":"Aplikacja muzyczna w stylu Spotify: artyści, wyszukiwarka i własna biblioteka.","display":"standalone","icons":[{"purpose":"any maskable","sizes":"any","src":"icon.svg","type":"image/svg+xml"}],"lang":"pl","name":"Aplikacja muzyczna","scope":".","short_name":"Muzyka","start_url":".","theme_color":"#000000"}

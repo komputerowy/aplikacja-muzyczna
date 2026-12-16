@@ -1,0 +1,441 @@
+"use strict";
+
+/* Aplikacja muzyczna — wersja webowa/PWA na iOS i Androida.
+   Katalog: publiczne iTunes Search API (oficjalne wydania, 30-sekundowe podglądy).
+   Biblioteka użytkownika zapisuje się lokalnie na urządzeniu (localStorage). */
+
+const APP_VERSION = "1.4.0";
+const STORE_KEY = "aplikacja-muzyczna-v1";
+const POPULAR_ARTISTS = ["sanah", "Dawid Podsiadło", "Taco Hemingway", "Juice WRLD", "Billie Eilish", "The Weeknd", "Mata", "Daria Zawiałow"];
+
+const appEl = document.getElementById("app");
+const audio = document.getElementById("audio");
+
+let store = loadStore();
+let queue = [];
+let queueIndex = -1;
+let shuffle = false;
+let repeat = false;
+let currentView = "home";
+
+function loadStore() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
+    return {
+      liked: raw.liked || [],
+      followed: raw.followed || [],
+      playlists: raw.playlists || [],
+      recent: raw.recent || [],
+      lastSeenVersion: raw.lastSeenVersion || null,
+    };
+  } catch {
+    return { liked: [], followed: [], playlists: [], recent: [], lastSeenVersion: null };
+  }
+}
+function saveStore() { localStorage.setItem(STORE_KEY, JSON.stringify(store)); }
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { el.hidden = true; }, 2600);
+}
+
+/* iTunes Search API przez JSONP (działa bez klucza i bez CORS). */
+let jsonpCounter = 0;
+function itunes(path, params) {
+  return new Promise((resolve, reject) => {
+    const cb = "__itunes_cb_" + (++jsonpCounter);
+    const script = document.createElement("script");
+    const qs = new URLSearchParams({ ...params, callback: cb });
+    const timer = setTimeout(() => { cleanup(); reject(new Error("timeout")); }, 12000);
+    function cleanup() { clearTimeout(timer); delete window[cb]; script.remove(); }
+    window[cb] = (data) => { cleanup(); resolve(data.results || []); };
+    script.onerror = () => { cleanup(); reject(new Error("network")); };
+    script.src = "https://itunes.apple.com/" + path + "?" + qs.toString();
+    document.head.appendChild(script);
+  });
+}
+const searchTracks = (term, limit = 25) =>
+  itunes("search", { term, entity: "song", media: "music", country: "PL", limit });
+const searchArtists = (term, limit = 12) =>
+  itunes("search", { term, entity: "musicArtist", media: "music", country: "PL", limit });
+const lookupArtist = (id, entity, limit = 100) =>
+  itunes("lookup", { id, entity, country: "PL", limit });
+
+function normalizeTrack(t) {
+  return {
+    id: t.trackId,
+    title: t.trackName,
+    artist: t.artistName,
+    artistId: t.artistId,
+    album: t.collectionName || "",
+    artwork: (t.artworkUrl100 || "").replace("100x100", "300x300"),
+    preview: t.previewUrl || "",
+  };
+}
+const isLiked = (id) => store.liked.some((t) => t.id === id);
+const isFollowed = (id) => store.followed.some((a) => a.id === id);
+
+function trackRow(track, index) {
+  const playing = queue[queueIndex] && queue[queueIndex].id === track.id && !audio.paused;
+  return `<div class="track ${playing ? "playing" : ""}" data-play="${index}" role="button" tabindex="0">
+    <img src="${esc(track.artwork)}" alt="" loading="lazy">
+    <div class="meta">
+      <div class="title">${esc(track.title)}</div>
+      <div class="artist">${esc(track.artist)}${track.album ? " · " + esc(track.album) : ""}</div>
+    </div>
+    <button class="icon-btn ${isLiked(track.id) ? "liked" : ""}" data-like="${track.id}" title="Polub" aria-label="Polub">♥</button>
+    <button class="icon-btn" data-add="${track.id}" title="Dodaj do playlisty" aria-label="Dodaj do playlisty">＋</button>
+  </div>`;
+}
+
+let visibleTracks = [];
+function bindTrackRows(tracks) {
+  visibleTracks = tracks;
+  appEl.querySelectorAll("[data-play]").forEach((el) => {
+    el.addEventListener("click", (e) => {
+      if (e.target.closest("[data-like],[data-add]")) return;
+      playQueue(tracks, Number(el.dataset.play));
+    });
+  });
+  appEl.querySelectorAll("[data-like]").forEach((el) => {
+    el.addEventListener("click", () => toggleLike(Number(el.dataset.like)));
+  });
+  appEl.querySelectorAll("[data-add]").forEach((el) => {
+    el.addEventListener("click", () => addToPlaylistPrompt(Number(el.dataset.add)));
+  });
+}
+function findVisible(id) { return visibleTracks.find((t) => t.id === id) || queue.find((t) => t.id === id); }
+
+function toggleLike(id) {
+  if (isLiked(id)) {
+    store.liked = store.liked.filter((t) => t.id !== id);
+    toast("Usunięto z polubionych");
+  } else {
+    const track = findVisible(id);
+    if (!track) return;
+    store.liked.unshift(track);
+    toast("Dodano do polubionych");
+  }
+  saveStore();
+  render(currentView, true);
+}
+
+function addToPlaylistPrompt(trackId) {
+  const track = findVisible(trackId);
+  if (!track) return;
+  if (!store.playlists.length) {
+    const name = prompt("Nazwa nowej playlisty:");
+    if (!name) return;
+    store.playlists.push({ id: Date.now(), name, tracks: [] });
+  }
+  const names = store.playlists.map((p, i) => `${i + 1}. ${p.name}`).join("\n");
+  const choice = prompt("Dodaj do playlisty (wpisz numer):\n" + names, "1");
+  const playlist = store.playlists[Number(choice) - 1];
+  if (!playlist) return;
+  if (!playlist.tracks.some((t) => t.id === track.id)) playlist.tracks.push(track);
+  saveStore();
+  toast(`Dodano do playlisty „${playlist.name}”`);
+}
+
+/* Odtwarzacz */
+function playQueue(tracks, index) {
+  queue = tracks.filter((t) => t.preview);
+  const track = tracks[index];
+  queueIndex = queue.findIndex((t) => t.id === track.id);
+  if (queueIndex < 0) { toast("Brak podglądu tego utworu"); return; }
+  playCurrent();
+}
+function playCurrent() {
+  const track = queue[queueIndex];
+  if (!track) return;
+  audio.src = track.preview;
+  audio.play().catch(() => toast("Nie udało się odtworzyć podglądu"));
+  document.getElementById("player").hidden = false;
+  document.getElementById("player-art").src = track.artwork;
+  document.getElementById("player-title").textContent = track.title;
+  document.getElementById("player-artist").textContent = track.artist;
+  document.getElementById("btn-play").textContent = "⏸";
+  store.recent = [track, ...store.recent.filter((t) => t.id !== track.id)].slice(0, 30);
+  saveStore();
+  if ("mediaSession" in navigator) {
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: track.title, artist: track.artist, album: track.album,
+      artwork: track.artwork ? [{ src: track.artwork, sizes: "300x300" }] : [],
+    });
+  }
+}
+function nextTrack(auto = false) {
+  if (!queue.length) return;
+  if (auto && repeat) { audio.currentTime = 0; audio.play(); return; }
+  queueIndex = shuffle
+    ? Math.floor(Math.random() * queue.length)
+    : (queueIndex + 1) % queue.length;
+  playCurrent();
+}
+audio.addEventListener("ended", () => nextTrack(true));
+audio.addEventListener("timeupdate", () => {
+  const bar = document.getElementById("progress-bar");
+  if (audio.duration) bar.style.width = (audio.currentTime / audio.duration * 100) + "%";
+});
+document.getElementById("btn-play").addEventListener("click", () => {
+  if (audio.paused) { audio.play(); document.getElementById("btn-play").textContent = "⏸"; }
+  else { audio.pause(); document.getElementById("btn-play").textContent = "▶"; }
+});
+document.getElementById("btn-next").addEventListener("click", () => nextTrack());
+document.getElementById("btn-prev").addEventListener("click", () => {
+  if (!queue.length) return;
+  queueIndex = (queueIndex - 1 + queue.length) % queue.length;
+  playCurrent();
+});
+document.getElementById("btn-shuffle").addEventListener("click", (e) => {
+  shuffle = !shuffle; e.currentTarget.classList.toggle("on", shuffle);
+  toast(shuffle ? "Losowanie włączone" : "Losowanie wyłączone");
+});
+document.getElementById("btn-repeat").addEventListener("click", (e) => {
+  repeat = !repeat; e.currentTarget.classList.toggle("on", repeat);
+  toast(repeat ? "Powtarzanie włączone" : "Powtarzanie wyłączone");
+});
+
+/* Widoki */
+async function viewHome() {
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? "Dzień dobry" : hour < 18 ? "Cześć" : "Dobry wieczór";
+  appEl.innerHTML = `
+    <h1>${greeting}</h1>
+    <p class="greeting">Artyści, wyszukiwarka i Twoja własna biblioteka.</p>
+    <div class="chips">${POPULAR_ARTISTS.map((a) => `<button class="chip" data-artist-name="${esc(a)}">${esc(a)}</button>`).join("")}</div>
+    <h2>Popularne utwory</h2>
+    <div id="home-tracks"><p class="empty">Ładowanie…</p></div>`;
+  appEl.querySelectorAll("[data-artist-name]").forEach((el) =>
+    el.addEventListener("click", () => openArtistByName(el.dataset.artistName)));
+  try {
+    const results = await searchTracks("sanah Dawid Podsiadło Taco Hemingway", 25);
+    const tracks = results.map(normalizeTrack).filter((t) => t.preview);
+    const box = document.getElementById("home-tracks");
+    if (!box) return;
+    box.innerHTML = tracks.map(trackRow).join("") || `<p class="empty">Brak utworów.</p>`;
+    bindTrackRows(tracks);
+  } catch {
+    const box = document.getElementById("home-tracks");
+    if (box) box.innerHTML = `<p class="empty">Nie udało się wczytać utworów. Sprawdź połączenie i odśwież.</p>`;
+  }
+}
+
+function viewSearch() {
+  appEl.innerHTML = `
+    <h1>Szukaj</h1>
+    <p class="greeting">Wpisz wykonawcę albo tytuł utworu.</p>
+    <input id="search-input" class="search-box" type="search" placeholder="Czego chcesz posłuchać?" autocomplete="off">
+    <div id="search-results"></div>`;
+  const input = document.getElementById("search-input");
+  input.focus();
+  let timer;
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => runSearch(input.value.trim()), 350);
+  });
+}
+async function runSearch(term) {
+  const box = document.getElementById("search-results");
+  if (!box) return;
+  if (!term) { box.innerHTML = ""; return; }
+  box.innerHTML = `<p class="empty">Szukanie…</p>`;
+  try {
+    const [artists, songs] = await Promise.all([searchArtists(term), searchTracks(term)]);
+    const tracks = songs.map(normalizeTrack).filter((t) => t.preview);
+    box.innerHTML = `
+      ${artists.length ? `<h2>Artyści</h2><div class="grid">${artists.map((a) => `
+        <button class="card" data-artist-id="${a.artistId}" data-artist-label="${esc(a.artistName)}">
+          <div class="name">${esc(a.artistName)}</div>
+          <div class="sub">${esc(a.primaryGenreName || "Artysta")}</div>
+        </button>`).join("")}</div>` : ""}
+      <h2>Utwory</h2>
+      ${tracks.length ? tracks.map(trackRow).join("") : `<p class="empty">Nie znaleziono utworów.</p>`}`;
+    box.querySelectorAll("[data-artist-id]").forEach((el) =>
+      el.addEventListener("click", () => openArtist(Number(el.dataset.artistId), el.dataset.artistLabel)));
+    bindTrackRows(tracks);
+  } catch {
+    box.innerHTML = `<p class="empty">Błąd wyszukiwania. Spróbuj ponownie.</p>`;
+  }
+}
+
+async function openArtistByName(name) {
+  const artists = await searchArtists(name, 1).catch(() => []);
+  if (artists[0]) openArtist(artists[0].artistId, artists[0].artistName);
+  else toast("Nie znaleziono artysty");
+}
+
+async function openArtist(artistId, artistName) {
+  currentView = "artist";
+  setActiveTab(null);
+  appEl.innerHTML = `<button class="back-btn" id="back">← Wróć</button><p class="empty">Ładowanie artysty…</p>`;
+  document.getElementById("back").addEventListener("click", () => render("search"));
+  try {
+    const [songs, albums] = await Promise.all([
+      lookupArtist(artistId, "song", 100),
+      lookupArtist(artistId, "album", 50),
+    ]);
+    const tracks = songs.filter((r) => r.wrapperType === "track").map(normalizeTrack).filter((t) => t.preview);
+    const releases = albums.filter((r) => r.wrapperType === "collection");
+    const art = tracks[0]?.artwork || "";
+    appEl.innerHTML = `
+      <button class="back-btn" id="back">← Wróć</button>
+      <div class="artist-head">
+        ${art ? `<img src="${esc(art)}" alt="">` : ""}
+        <div>
+          <h1>${esc(artistName)}</h1>
+          <p class="muted">${tracks.length} utworów · ${releases.length} wydań</p>
+          <button class="btn ${isFollowed(artistId) ? "secondary" : ""}" id="follow">
+            ${isFollowed(artistId) ? "Obserwujesz" : "Obserwuj"}
+          </button>
+        </div>
+      </div>
+      <h2>Popularne utwory</h2>
+      <div id="artist-tracks">${tracks.slice(0, 40).map(trackRow).join("") || `<p class="empty">Brak utworów.</p>`}</div>
+      ${tracks.length > 40 ? `<button class="btn secondary" id="more">Pokaż więcej utworów (${tracks.length - 40})</button>` : ""}
+      <h2>Dyskografia</h2>
+      <div class="grid">${releases.map((r) => `
+        <div class="card">
+          <img src="${esc((r.artworkUrl100 || "").replace("100x100", "300x300"))}" alt="" loading="lazy">
+          <div class="name">${esc(r.collectionName)}</div>
+          <div class="sub">${esc((r.releaseDate || "").slice(0, 4))} · ${r.trackCount || ""} utworów</div>
+        </div>`).join("")}</div>`;
+    document.getElementById("back").addEventListener("click", () => render("search"));
+    document.getElementById("follow").addEventListener("click", () => {
+      if (isFollowed(artistId)) store.followed = store.followed.filter((a) => a.id !== artistId);
+      else store.followed.unshift({ id: artistId, name: artistName, artwork: art });
+      saveStore();
+      openArtist(artistId, artistName);
+    });
+    bindTrackRows(tracks.slice(0, 40));
+    const more = document.getElementById("more");
+    if (more) more.addEventListener("click", () => {
+      document.getElementById("artist-tracks").innerHTML = tracks.map(trackRow).join("");
+      bindTrackRows(tracks);
+      more.remove();
+    });
+  } catch {
+    appEl.innerHTML = `<button class="back-btn" onclick="location.reload()">← Odśwież</button>
+      <p class="empty">Nie udało się wczytać artysty.</p>`;
+  }
+}
+
+function viewLibrary() {
+  const playlistRows = store.playlists.map((p) => `
+    <div class="playlist-row" data-playlist="${p.id}">
+      <div class="playlist-cover">♪</div>
+      <div class="meta"><div class="title"><strong>${esc(p.name)}</strong></div>
+      <div class="artist muted">${p.tracks.length} utworów</div></div>
+    </div>`).join("");
+  appEl.innerHTML = `
+    <h1>Twoja biblioteka</h1>
+    <p class="greeting">Polubione, playlisty i obserwowani artyści — zapisane na tym urządzeniu.</p>
+    <button class="btn" id="new-playlist">＋ Nowa playlista</button>
+    <h2>Playlisty</h2>
+    ${playlistRows || `<p class="empty">Nie masz jeszcze playlist.</p>`}
+    <h2>Polubione utwory</h2>
+    <div id="liked">${store.liked.length ? store.liked.map(trackRow).join("") : `<p class="empty">Kliknij ♥ przy utworze, żeby go tu dodać.</p>`}</div>
+    <h2>Obserwowani artyści</h2>
+    ${store.followed.length ? `<div class="chips">${store.followed.map((a) =>
+      `<button class="chip" data-followed="${a.id}" data-name="${esc(a.name)}">${esc(a.name)}</button>`).join("")}</div>`
+      : `<p class="empty">Nikogo jeszcze nie obserwujesz.</p>`}
+    <h2>Ostatnio odtwarzane</h2>
+    <div id="recent">${store.recent.length ? store.recent.map(trackRow).join("") : `<p class="empty">Jeszcze nic tu nie ma.</p>`}</div>
+    <div class="footer">
+      <span>Wersja aplikacji ${APP_VERSION}</span>
+      <button class="btn secondary" id="check-updates">Sprawdź aktualizacje</button>
+    </div>`;
+  document.getElementById("new-playlist").addEventListener("click", () => {
+    const name = prompt("Nazwa playlisty:");
+    if (!name) return;
+    store.playlists.push({ id: Date.now(), name, tracks: [] });
+    saveStore();
+    render("library", true);
+  });
+  appEl.querySelectorAll("[data-playlist]").forEach((el) =>
+    el.addEventListener("click", () => openPlaylist(Number(el.dataset.playlist))));
+  appEl.querySelectorAll("[data-followed]").forEach((el) =>
+    el.addEventListener("click", () => openArtist(Number(el.dataset.followed), el.dataset.name)));
+  document.getElementById("check-updates").addEventListener("click", () => checkForUpdates(true));
+  bindTrackRows([...store.liked, ...store.recent]);
+}
+
+function openPlaylist(id) {
+  const playlist = store.playlists.find((p) => p.id === id);
+  if (!playlist) return;
+  currentView = "playlist";
+  setActiveTab("library");
+  appEl.innerHTML = `
+    <button class="back-btn" id="back">← Biblioteka</button>
+    <h1>${esc(playlist.name)}</h1>
+    <p class="greeting">${playlist.tracks.length} utworów</p>
+    ${playlist.tracks.length ? `<button class="btn" id="play-all">▶ Odtwórz</button>` : ""}
+    <div>${playlist.tracks.map(trackRow).join("") || `<p class="empty">Playlista jest pusta. Dodaj utwory przyciskiem ＋.</p>`}</div>`;
+  document.getElementById("back").addEventListener("click", () => render("library"));
+  const playAll = document.getElementById("play-all");
+  if (playAll) playAll.addEventListener("click", () => playQueue(playlist.tracks, 0));
+  bindTrackRows(playlist.tracks);
+}
+
+/* Aktualizacje: porównanie wersji z version.json na serwerze. */
+async function checkForUpdates(manual = false) {
+  try {
+    const res = await fetch("version.json?ts=" + Date.now(), { cache: "no-store" });
+    const data = await res.json();
+    if (data.version && data.version !== APP_VERSION) {
+      showBanner(`Dostępna jest aktualizacja ${data.version}`, "Odśwież", () => location.reload());
+    } else if (manual) {
+      toast(`Masz najnowszą wersję (${APP_VERSION})`);
+    }
+  } catch {
+    if (manual) toast("Nie udało się sprawdzić aktualizacji");
+  }
+}
+function showBanner(text, buttonLabel, onClick) {
+  const banner = document.getElementById("update-banner");
+  banner.innerHTML = `<span>${esc(text)}</span><button id="banner-btn">${esc(buttonLabel)}</button>`;
+  banner.hidden = false;
+  document.getElementById("banner-btn").addEventListener("click", onClick);
+}
+function announceUpdateOnce() {
+  if (store.lastSeenVersion && store.lastSeenVersion !== APP_VERSION) {
+    showBanner(`Aplikacja została zaktualizowana do wersji ${APP_VERSION}`, "Rozumiem", () => {
+      document.getElementById("update-banner").hidden = true;
+    });
+  }
+  store.lastSeenVersion = APP_VERSION;
+  saveStore();
+}
+
+/* Nawigacja */
+function setActiveTab(view) {
+  document.querySelectorAll(".tab").forEach((t) =>
+    t.classList.toggle("active", t.dataset.view === view));
+}
+function render(view, keepScroll = false) {
+  currentView = view;
+  setActiveTab(view);
+  const y = window.scrollY;
+  if (view === "home") viewHome();
+  else if (view === "search") viewSearch();
+  else if (view === "library") viewLibrary();
+  if (keepScroll) window.scrollTo(0, y); else window.scrollTo(0, 0);
+}
+document.querySelectorAll(".tab").forEach((tab) =>
+  tab.addEventListener("click", () => render(tab.dataset.view)));
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) checkForUpdates();
+});
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+announceUpdateOnce();
+checkForUpdates();
+render("home");
