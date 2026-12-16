@@ -7,7 +7,7 @@
    a własne pliki MP3 grają w całości z biblioteki użytkownika.
    Biblioteka użytkownika zapisuje się lokalnie na urządzeniu (localStorage). */
 
-const APP_VERSION = "1.7.1";
+const APP_VERSION = "1.8.0";
 const STORE_KEY = "aplikacja-muzyczna-v1";
 const POPULAR_ARTISTS = ["sanah", "Dawid Podsiadło", "Taco Hemingway", "Juice WRLD", "Billie Eilish", "The Weeknd", "Mata", "Daria Zawiałow"];
 
@@ -503,6 +503,80 @@ document.getElementById("btn-repeat").addEventListener("click", (e) => {
   toast(repeat ? "Powtarzanie włączone" : "Powtarzanie wyłączone");
 });
 
+
+/* Publiczne pełne utwory (Openverse: Jamendo, Wikimedia Commons i inne
+   źródła na licencjach Creative Commons) oraz radio na żywo.
+   Grają natywnym odtwarzaczem audio w aplikacji, od początku do końca,
+   z kolejką i sterowaniem z ekranu blokady. */
+const RADIO_STATIONS = [
+  { name: "RMF FM", url: "https://rs101-krk.rmfstream.pl/rmf_fm" },
+  { name: "Radio ZET", url: "https://r.dcs.redcdn.pl/sc/o2/Eurozet/live/audio.livx?audio=5" },
+  { name: "ESKA Gorąca 20", url: "https://waw.ic.smcdn.pl/6130-1.mp3" },
+  { name: "ESKA Do Pracy", url: "https://waw.ic.smcdn.pl/6140-1.mp3" },
+  { name: "Radio Plus", url: "https://pl02.cdn.eurozet.pl/plu-waw.mp3?redirected=02" },
+];
+const PUBLIC_GENRES = ["pop", "hip hop", "electronic", "rock", "chill", "jazz"];
+let publicTracks = [];
+
+async function fetchPublicTracks(query) {
+  const url = "https://api.openverse.org/v1/audio/?" + new URLSearchParams({
+    q: query, category: "music", page_size: "20", filter_dead: "true",
+  });
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("openverse " + res.status);
+  const data = await res.json();
+  return (data.results || [])
+    .filter((r) => r.url && r.duration > 60000)
+    .map((r) => ({
+      id: "ov-" + r.id,
+      title: r.title || "Bez tytułu",
+      artist: r.creator || "Nieznany wykonawca",
+      album: "Pełny utwór · licencja " + String(r.license || "CC").toUpperCase(),
+      artwork: "",
+      preview: r.url,
+      publicTrack: true,
+    }));
+}
+function publicTrackRow(track, index) {
+  return `<div class="track" data-public-play="${index}" role="button" tabindex="0">
+    <div class="playlist-cover">▶</div>
+    <div class="meta">
+      <div class="title">${esc(track.title)}</div>
+      <div class="artist">${esc(track.artist)} · ${esc(track.album)}</div>
+    </div>
+  </div>`;
+}
+function bindPublicRows() {
+  appEl.querySelectorAll("[data-public-play]").forEach((el) => {
+    el.addEventListener("click", () => playQueue(publicTracks, Number(el.dataset.publicPlay)));
+  });
+}
+async function loadPublicTracks(query) {
+  const box = document.getElementById("public-tracks");
+  if (!box) return;
+  box.innerHTML = `<p class="empty">Ładowanie pełnych utworów…</p>`;
+  try {
+    publicTracks = await fetchPublicTracks(query);
+    box.innerHTML = publicTracks.length
+      ? publicTracks.map(publicTrackRow).join("")
+      : `<p class="empty">Brak pełnych utworów dla tej kategorii.</p>`;
+    bindPublicRows();
+  } catch {
+    box.innerHTML = `<p class="empty">Nie udało się wczytać publicznych utworów. Sprawdź połączenie.</p>`;
+  }
+}
+function playRadio(station) {
+  playQueue([{
+    id: "radio-" + station.name,
+    title: station.name,
+    artist: "Radio na żywo",
+    album: "Pełne piosenki przez cały dzień",
+    artwork: "",
+    preview: station.url,
+    publicTrack: true,
+  }], 0);
+}
+
 /* Widoki */
 async function viewHome() {
   const hour = new Date().getHours();
@@ -511,10 +585,21 @@ async function viewHome() {
     <h1>${greeting}</h1>
     <p class="greeting">Artyści, wyszukiwarka i Twoja własna biblioteka.</p>
     <div class="chips">${POPULAR_ARTISTS.map((a) => `<button class="chip" data-artist-name="${esc(a)}">${esc(a)}</button>`).join("")}</div>
+    <h2>Radio na żywo — pełne piosenki</h2>
+    <div class="chips">${RADIO_STATIONS.map((r, i) => `<button class="chip" data-radio="${i}">📻 ${esc(r.name)}</button>`).join("")}</div>
+    <h2>Pełne utwory z publicznego źródła</h2>
+    <p class="greeting">Grają w aplikacji od początku do końca, jeden po drugim. Źródło: Openverse (licencje Creative Commons).</p>
+    <div class="chips">${PUBLIC_GENRES.map((g) => `<button class="chip" data-genre="${esc(g)}">${esc(g)}</button>`).join("")}</div>
+    <div id="public-tracks"><p class="empty">Ładowanie pełnych utworów…</p></div>
     <h2>Popularne utwory</h2>
     <div id="home-tracks"><p class="empty">Ładowanie…</p></div>`;
   appEl.querySelectorAll("[data-artist-name]").forEach((el) =>
     el.addEventListener("click", () => openArtistByName(el.dataset.artistName)));
+  appEl.querySelectorAll("[data-radio]").forEach((el) =>
+    el.addEventListener("click", () => playRadio(RADIO_STATIONS[Number(el.dataset.radio)])));
+  appEl.querySelectorAll("[data-genre]").forEach((el) =>
+    el.addEventListener("click", () => loadPublicTracks(el.dataset.genre)));
+  loadPublicTracks("pop");
   try {
     const results = await searchTracks("sanah Dawid Podsiadło Taco Hemingway", 25);
     const tracks = results.map(normalizeTrack).filter((t) => t.preview);
