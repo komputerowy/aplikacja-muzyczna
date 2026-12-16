@@ -1,6 +1,6 @@
 # Aplikacja muzyczna
 
-Aplikacja muzyczna w stylu Spotify. Dostępna jako **APK na Androida** (do pobrania z Releases) oraz wersja webowa/PWA na iOS i Androidzie. Aktualna wersja: **1.7.0**.
+Aplikacja muzyczna w stylu Spotify. Dostępna jako **APK na Androida** (do pobrania z Releases) oraz wersja webowa/PWA na iOS i Androidzie. Aktualna wersja: **1.7.1**.
 
 ## Pobierz APK na Androida
 

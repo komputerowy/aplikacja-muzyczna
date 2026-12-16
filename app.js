@@ -7,7 +7,7 @@
    a własne pliki MP3 grają w całości z biblioteki użytkownika.
    Biblioteka użytkownika zapisuje się lokalnie na urządzeniu (localStorage). */
 
-const APP_VERSION = "1.7.0";
+const APP_VERSION = "1.7.1";
 const STORE_KEY = "aplikacja-muzyczna-v1";
 const POPULAR_ARTISTS = ["sanah", "Dawid Podsiadło", "Taco Hemingway", "Juice WRLD", "Billie Eilish", "The Weeknd", "Mata", "Daria Zawiałow"];
 
@@ -386,12 +386,30 @@ async function playFullCurrent() {
     return;
   }
   frame.innerHTML = `<div id="yt-player"></div>`;
+  const watchdog = setTimeout(() => {
+    if (fullQueue[fullIndex] !== track) return;
+    if (!ytPlayer || !ytPlayer.getPlayerState || ytPlayer.getPlayerState() === -1) {
+      frame.innerHTML = `<div style="text-align:center">
+        <p class="empty">Odtwarzacz nie wystartował. Spróbuj ponownie albo otwórz pełną wersję na YouTube.</p>
+        <button class="btn" id="full-retry">Spróbuj ponownie</button>
+        <button class="btn secondary" id="full-fallback-yt">Otwórz na YouTube</button>
+        <button class="btn secondary" id="full-fallback-preview">Zagraj podgląd 30 s</button>
+      </div>`;
+      document.getElementById("full-retry").addEventListener("click", () => playFullCurrent());
+      document.getElementById("full-fallback-yt").addEventListener("click", () => openFullVersion(track));
+      document.getElementById("full-fallback-preview").addEventListener("click", () => {
+        document.getElementById("full-player").hidden = true;
+        playQueue(fullQueue, fullIndex);
+      });
+    }
+  }, 10000);
   await loadYtApi();
   if (ytPlayer && ytPlayer.destroy) { try { ytPlayer.destroy(); } catch {} }
   ytPlayer = new YT.Player("yt-player", {
     videoId,
     playerVars: { autoplay: 1, playsinline: 1, rel: 0 },
     events: {
+      onReady: (event) => { clearTimeout(watchdog); event.target.playVideo(); },
       onStateChange: (event) => {
         if (event.data === YT.PlayerState.ENDED) fullNext(true);
       },

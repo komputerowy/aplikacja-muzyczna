@@ -1,1 +1,1 @@
-{"version": "1.7.0", "notes": "Pełne piosenki grają bezpośrednio w aplikacji, z automatycznym przechodzeniem do kolejnych utworów z listy."}
+{"version": "1.7.1", "notes": "Poprawka czarnego ekranu odtwarzacza: automatyczny zapas, gdy pełna wersja nie wystartuje."}
