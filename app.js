@@ -1,10 +1,12 @@
 "use strict";
 
 /* Aplikacja muzyczna — wersja webowa/PWA na iOS i Androida.
-   Katalog: publiczne iTunes Search API (oficjalne wydania, 30-sekundowe podglądy).
+   Katalog: publiczne iTunes Search API (oficjalne wydania). W aplikacji grają
+   30-sekundowe podglądy, przycisk „Pełna” otwiera oficjalną pełną wersję
+   na YouTube, a własne pliki MP3 grają w całości z biblioteki użytkownika.
    Biblioteka użytkownika zapisuje się lokalnie na urządzeniu (localStorage). */
 
-const APP_VERSION = "1.5.0";
+const APP_VERSION = "1.6.0";
 const STORE_KEY = "aplikacja-muzyczna-v1";
 const POPULAR_ARTISTS = ["sanah", "Dawid Podsiadło", "Taco Hemingway", "Juice WRLD", "Billie Eilish", "The Weeknd", "Mata", "Daria Zawiałow"];
 
@@ -76,6 +78,8 @@ function normalizeTrack(t) {
     album: t.collectionName || "",
     artwork: (t.artworkUrl100 || "").replace("100x100", "300x300"),
     preview: t.previewUrl || "",
+    appleUrl: t.trackViewUrl || "",
+    durationMs: t.trackTimeMillis || 0,
   };
 }
 const isLiked = (id) => store.liked.some((t) => t.id === id);
@@ -89,6 +93,7 @@ function trackRow(track, index) {
       <div class="title">${esc(track.title)}</div>
       <div class="artist">${esc(track.artist)}${track.album ? " · " + esc(track.album) : ""}</div>
     </div>
+    <button class="full-btn" data-full="${track.id}" title="Pełna wersja na YouTube">Pełna</button>
     <button class="icon-btn ${isLiked(track.id) ? "liked" : ""}" data-like="${track.id}" title="Polub" aria-label="Polub">♥</button>
     <button class="icon-btn" data-add="${track.id}" title="Dodaj do playlisty" aria-label="Dodaj do playlisty">＋</button>
   </div>`;
@@ -99,7 +104,7 @@ function bindTrackRows(tracks) {
   visibleTracks = tracks;
   appEl.querySelectorAll("[data-play]").forEach((el) => {
     el.addEventListener("click", (e) => {
-      if (e.target.closest("[data-like],[data-add]")) return;
+      if (e.target.closest("[data-like],[data-add],[data-full]")) return;
       playQueue(tracks, Number(el.dataset.play));
     });
   });
@@ -108,6 +113,12 @@ function bindTrackRows(tracks) {
   });
   appEl.querySelectorAll("[data-add]").forEach((el) => {
     el.addEventListener("click", () => addToPlaylistPrompt(Number(el.dataset.add)));
+  });
+  appEl.querySelectorAll("[data-full]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const track = tracks.find((t) => String(t.id) === el.dataset.full);
+      if (track) openFullVersion(track);
+    });
   });
 }
 function findVisible(id) { return visibleTracks.find((t) => t.id === id) || queue.find((t) => t.id === id); }
@@ -143,6 +154,111 @@ function addToPlaylistPrompt(trackId) {
   toast(`Dodano do playlisty „${playlist.name}”`);
 }
 
+
+/* Pełne wersje utworów.
+   Katalog daje tylko 30-sekundowe podglądy, więc pełną wersję otwieramy
+   w oficjalnym źródle (YouTube), a własne pliki MP3 użytkownika grają
+   w całości bezpośrednio w aplikacji. */
+function openFullVersion(track) {
+  const query = encodeURIComponent(`${track.artist} ${track.title} official audio`);
+  window.open(`https://www.youtube.com/results?search_query=${query}`, "_blank");
+  toast("Otwieram pełną wersję na YouTube");
+}
+
+const LOCAL_DB = "aplikacja-muzyczna-pliki";
+function openLocalDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(LOCAL_DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("files", { keyPath: "id" });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function localFilesAll() {
+  const db = await openLocalDb();
+  return new Promise((resolve, reject) => {
+    const req = db.transaction("files").objectStore("files").getAll();
+    req.onsuccess = () => resolve(req.result || []);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function localFilePut(record) {
+  const db = await openLocalDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("files", "readwrite");
+    tx.objectStore("files").put(record);
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+}
+async function localFileDelete(id) {
+  const db = await openLocalDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("files", "readwrite");
+    tx.objectStore("files").delete(id);
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+}
+let localTracks = [];
+async function refreshLocalTracks() {
+  try {
+    const files = await localFilesAll();
+    localTracks = files.map((f) => ({
+      id: f.id,
+      title: f.title,
+      artist: "Mój plik",
+      album: "Pełna wersja",
+      artwork: "",
+      preview: URL.createObjectURL(f.blob),
+      local: true,
+    }));
+  } catch {
+    localTracks = [];
+  }
+  return localTracks;
+}
+async function addLocalFiles(fileList) {
+  const files = [...fileList].filter((f) => f.type.startsWith("audio/") || /\.(mp3|m4a|aac|ogg|wav|flac)$/i.test(f.name));
+  if (!files.length) { toast("Nie wybrano plików audio"); return; }
+  for (const file of files) {
+    await localFilePut({
+      id: "local-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
+      title: file.name.replace(/\.[^.]+$/, ""),
+      blob: file,
+    });
+  }
+  await refreshLocalTracks();
+  toast(`Dodano ${files.length} plik(i) — grają w całości`);
+  render("library", true);
+}
+function localTrackRow(track, index) {
+  return `<div class="track" data-local-play="${index}" role="button" tabindex="0">
+    <div class="playlist-cover">♪</div>
+    <div class="meta">
+      <div class="title">${esc(track.title)}</div>
+      <div class="artist">Mój plik · pełna wersja</div>
+    </div>
+    <button class="icon-btn" data-local-delete="${esc(track.id)}" title="Usuń plik" aria-label="Usuń plik">🗑</button>
+  </div>`;
+}
+function bindLocalRows() {
+  appEl.querySelectorAll("[data-local-play]").forEach((el) => {
+    el.addEventListener("click", (e) => {
+      if (e.target.closest("[data-local-delete]")) return;
+      playQueue(localTracks, Number(el.dataset.localPlay));
+    });
+  });
+  appEl.querySelectorAll("[data-local-delete]").forEach((el) => {
+    el.addEventListener("click", async () => {
+      await localFileDelete(el.dataset.localDelete);
+      await refreshLocalTracks();
+      toast("Usunięto plik");
+      render("library", true);
+    });
+  });
+}
+
 /* Odtwarzacz */
 function playQueue(tracks, index) {
   queue = tracks.filter((t) => t.preview);
@@ -161,8 +277,10 @@ function playCurrent() {
   document.getElementById("player-title").textContent = track.title;
   document.getElementById("player-artist").textContent = track.artist;
   document.getElementById("btn-play").textContent = "⏸";
-  store.recent = [track, ...store.recent.filter((t) => t.id !== track.id)].slice(0, 30);
-  saveStore();
+  if (!track.local) {
+    store.recent = [track, ...store.recent.filter((t) => t.id !== track.id)].slice(0, 30);
+    saveStore();
+  }
   if ("mediaSession" in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: track.title, artist: track.artist, album: track.album,
@@ -369,6 +487,11 @@ function viewLibrary() {
     <h1>Twoja biblioteka</h1>
     <p class="greeting">Polubione, playlisty i obserwowani artyści — zapisane na tym urządzeniu.</p>
     <button class="btn" id="new-playlist">＋ Nowa playlista</button>
+    <h2>Moje pliki MP3 — pełne wersje</h2>
+    <p class="greeting">Dodaj własne pliki audio z telefonu. Zapisują się na tym urządzeniu i grają w całości, nie jako urywki.</p>
+    <label class="btn secondary" for="local-files-input" style="display:inline-block;cursor:pointer">＋ Dodaj pliki MP3</label>
+    <input id="local-files-input" type="file" accept="audio/*,.mp3,.m4a,.aac,.ogg,.wav,.flac" multiple hidden>
+    <div id="local-files">${localTracks.length ? localTracks.map(localTrackRow).join("") : `<p class="empty">Nie masz jeszcze własnych plików.</p>`}</div>
     <h2>Playlisty</h2>
     ${playlistRows || `<p class="empty">Nie masz jeszcze playlist.</p>`}
     <h2>Polubione utwory</h2>
@@ -395,6 +518,12 @@ function viewLibrary() {
   appEl.querySelectorAll("[data-followed]").forEach((el) =>
     el.addEventListener("click", () => openArtist(Number(el.dataset.followed), el.dataset.name)));
   document.getElementById("check-updates").addEventListener("click", () => checkForUpdates(true));
+  document.getElementById("local-files-input").addEventListener("change", (e) => addLocalFiles(e.target.files));
+  bindLocalRows();
+  if (!localTracks.length) refreshLocalTracks().then(() => {
+    const box = document.getElementById("local-files");
+    if (box && localTracks.length) { box.innerHTML = localTracks.map(localTrackRow).join(""); bindLocalRows(); }
+  });
   bindTrackRows([...store.liked, ...store.recent]);
 }
 
